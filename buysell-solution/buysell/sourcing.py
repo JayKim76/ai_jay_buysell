@@ -28,6 +28,10 @@ DEFAULTS = {
     "target_margin_rate": 0.20,
 }
 
+# 소싱 가격 하한 (2026-11-25 사용자 지시): 권장 판매가(또는 직접 지정 판매가)가
+# 이 금액 미만이면 소싱 대상에서 제외한다 (상태 below_price_floor, 초안 생성 차단).
+MIN_SALE_PRICE_KRW = 50_000
+
 
 def _round100(x: float) -> int:
     return int(math.ceil(x / 100.0)) * 100
@@ -93,6 +97,9 @@ def _status_for(reasons: list, margin: dict, has_price: bool) -> str:
     # 100원 단위 반올림 오차(0.5%p 이내)는 부족으로 보지 않는다
     if has_price and margin["margin_rate"] < margin["target_margin_rate"] - 0.005:
         return "low_margin"
+    # 가격 하한 게이트: 판매가 5만원 미만은 소싱 제외 (2026-11-25 지시)
+    if has_price and 0 < margin["sale_price_krw"] < MIN_SALE_PRICE_KRW:
+        return "below_price_floor"
     if has_price:
         return "ready"
     return "draft"
@@ -217,6 +224,8 @@ def export_draft(cid: int, db_path=None, out_dir=None) -> str:
             "SELECT * FROM sourcing_candidates WHERE id=?", (cid,)).fetchone())
     if row["status"] == "blocked":
         raise ValueError("판매불가 판정 상품은 등록 초안을 만들 수 없습니다. 사전 검사 사유를 확인하세요.")
+    if row["status"] == "below_price_floor":
+        raise ValueError("판매가 5만원 미만 상품은 소싱 대상이 아니라 등록 초안을 만들 수 없습니다. (2026-11-25 가격 하한 지시)")
     names = json.loads(row.get("generated_names") or "{}")
     tags = json.loads(row.get("search_tags") or "[]")
     sale = int(row.get("sale_price_krw") or 0)

@@ -20,6 +20,7 @@ from .sync import add_inquiry, answer_inquiry, update_shipment, update_stage
 CANDIDATE_STATUS = {
     "draft": "초안", "ready": "등록 가능", "check_needed": "확인 필요",
     "low_margin": "마진 부족", "blocked": "등록 불가", "exported": "초안 생성됨",
+    "below_price_floor": "가격 하한 미달(5만원 미만)",
 }
 
 CSS = """
@@ -117,9 +118,9 @@ def _candidate_rows(candidates):
             reason_html = "<br><span class='small' style='color:#c0392b'>" + "<br>".join(
                 html.escape(r) for r in reasons) + "</span>"
         badge_cls = "critical" if c["status"] == "blocked" else (
-            "warning" if c["status"] in ("check_needed", "low_margin") else "stage")
+            "warning" if c["status"] in ("check_needed", "low_margin", "below_price_floor") else "stage")
         draft_btn = ""
-        if c["status"] != "blocked":
+        if c["status"] not in ("blocked", "below_price_floor"):
             draft_btn = (f'<form class="inline" method="post" action="/sourcing/draft">'
                          f'<input type="hidden" name="id" value="{c["id"]}"><button>등록 초안 생성</button></form>')
         draft_info = f"<br><span class='small'>초안: {html.escape(c['draft_path'])}</span>" if c.get("draft_path") else ""

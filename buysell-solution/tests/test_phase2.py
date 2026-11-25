@@ -37,17 +37,35 @@ def test_margin_reverse_calc():
 
 
 def test_flow_ready():
+    # 판매가 5만원 이상이어야 ready (가격 하한 게이트). 120CNY·1kg → 원가 36,300 → 판매가 52,700
     path = fresh_db()
     cid = sourcing.add_candidate(
         "https://item.taobao.com/item.htm?id=111", "冬季帐篷 4人 DAC 防水 露营帐篷",
-        "4人, 防水3000mm", price_cny=100, weight_kg=1.0, db_path=path)
+        "4人, 防水3000mm", price_cny=120, weight_kg=1.0, db_path=path)
     c = get(path, cid)
     names = json.loads(c["generated_names"])
     assert "텐트" in names["displayProductName_search"], names
     assert len(names["searchTags"]) >= 3
     assert c["status"] == "ready", c
-    assert c["sale_price_krw"] == 46300, c
+    assert c["sale_price_krw"] == 52700, c
     print("test_flow_ready OK")
+
+
+def test_below_price_floor():
+    # 마진은 충분해도 판매가 5만원 미만이면 소싱 제외 + 초안 차단 (2026-11-25 지시)
+    path = fresh_db()
+    cid = sourcing.add_candidate(
+        "https://item.taobao.com/item.htm?id=112", "冬季帐篷 4人 DAC 防水 露营帐篷",
+        "", price_cny=100, weight_kg=1.0, db_path=path)
+    c = get(path, cid)
+    assert c["sale_price_krw"] == 46300, c
+    assert c["status"] == "below_price_floor", c
+    try:
+        sourcing.export_draft(cid, path, out_dir=tempfile.mkdtemp())
+        raise AssertionError("가격 하한 미달인데 초안이 생성됨")
+    except ValueError:
+        pass
+    print("test_below_price_floor OK")
 
 
 def test_blocked_by_precheck():
@@ -83,11 +101,11 @@ def test_draft_export():
     out = tempfile.mkdtemp()
     cid = sourcing.add_candidate(
         "https://item.taobao.com/item.htm?id=444", "冬季帐篷 4人 DAC 防水 露营帐篷",
-        "", price_cny=100, weight_kg=1.0, db_path=path)
+        "", price_cny=120, weight_kg=1.0, db_path=path)
     draft = sourcing.export_draft(cid, path, out_dir=out)
     data = json.load(open(draft, encoding="utf-8"))
     assert data["overseasPurchased"] == "Y"
-    assert data["salePrice"] == 46300
+    assert data["salePrice"] == 52700
     assert data["brand"] == "바이셀"
     assert "텐트" in data["displayProductName"]
     assert get(path, cid)["status"] == "exported"
@@ -104,6 +122,7 @@ def test_intl_override():
 if __name__ == "__main__":
     test_margin_reverse_calc()
     test_flow_ready()
+    test_below_price_floor()
     test_blocked_by_precheck()
     test_manual_sale_and_low_margin()
     test_draft_export()
