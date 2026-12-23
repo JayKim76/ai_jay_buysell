@@ -83,14 +83,78 @@ python main.py
 
 | 파일 | 역할 |
 |------|------|
-| `main.py` | 전체 흐름 조율 (랜덤 선정 → 생성 → 발행) |
+| `main.py` | 전체 흐름 조율 (Wing 판매 상품 랜덤 선정 → 생성 → 발행) |
+| `partners_poster.py` | 쿠팡 파트너스 상품 → 본문 발행 → **첫 댓글에 제휴 링크** 발행 |
+| `partners_client.py` | 쿠팡 파트너스 OPEN API (HMAC 인증, 베스트/검색/딥링크) |
 | `product_uploader.py` | 쿠팡 상품 원클릭 등록 CLI |
 | `product_example.json` | 상품등록용 JSON 예제 |
-| `config.py` | `.env` 로드 및 검증 (판매자 배송/반품 프로필 포함) |
+| `config.py` | `.env` 로드 및 검증 (Wing 설정 + 파트너스 설정 + 판매자 배송/반품 프로필) |
 | `coupang_client.py` | 쿠팡 Wing API (HMAC 인증, 상품 조회/등록/승인, 카테고리 추천) |
-| `ai_writer.py` | Gemini 소개글 생성 |
-| `threads_client.py` | Threads API (토큰 갱신, 2단계 발행) |
+| `ai_writer.py` | Gemini 소개글 생성 (Wing용 / 파트너스용 본문·첫 댓글 문구) |
+| `threads_client.py` | Threads API (토큰 갱신, 2단계 발행, 댓글(`reply_to_id`) 발행) |
+| `tests/test_partners.py` | 파트너스 클라이언트·첫 댓글 흐름 단위 테스트 (HTTP 목) |
 | `.env.example` | 환경 변수 템플릿 |
+
+## 쿠팡 파트너스 상품 포스팅 — 첫 댓글에 제휴 링크 (partners_poster.py)
+
+기존 `main.py`(쿠팡 Wing에 등록한 내 판매 상품용)는 그대로 두고, **쿠팡 파트너스 OPEN API**로
+상품을 골라 스레드에 소개하는 별도 실행 파일입니다.
+
+- **본문**: 상품 소개 + `구매 링크는 첫 댓글에 남겨뒀어요 👇` CTA 와 짧은 제휴 고지 (URL 없음)
+- **첫 댓글**: 파트너스 제휴 딥링크(`link.coupang.com/...`) + 공식 고지 문구
+  `이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.`
+- 본문은 450자, 첫 댓글은 480자 이내로 맞춰집니다 (Threads 제한 500자).
+- 첫 댓글은 Threads Graph API 의 `reply_to_id` 파라미터로 본문에 답글 형식으로 달립니다.
+
+### 필요한 `.env` 키
+
+| 키 | 설명 |
+|----|------|
+| `COUPANG_PARTNERS_ACCESS_KEY` | 파트너스 OPEN API Access Key (필수) |
+| `COUPANG_PARTNERS_SECRET_KEY` | 파트너스 OPEN API Secret Key (필수) |
+| `COUPANG_PARTNERS_SUB_ID` | 추적 채널 ID. 파트너스에 등록한 채널이어야 정산에 반영 (선택) |
+| `COUPANG_PARTNERS_CATEGORY_ID` | `--category-id` 생략 시 기본 카테고리 ID (선택, 예: `1016`) |
+| `COUPANG_PARTNERS_REPLY_DELAY_SEC` | 본문 발행 후 첫 댓글까지 대기 초 (선택, 기본 5) |
+
+Threads(`THREADS_USER_ID`, `THREADS_ACCESS_TOKEN`)와 Gemini(`GEMINI_API_KEY`)는 기존 키를 재사용합니다.
+Wing 키(`COUPANG_VENDOR_ID` 등)는 필요 없습니다.
+
+> 키는 partners.coupang.com → 도움말 → Open API 에서 발급합니다.
+> `.env`에만 넣고 코드/깃에는 절대 커밋하지 마세요.
+
+### 실행
+
+```bash
+# 미리보기 (실제 발행 없이 본문 + 첫 댓글 출력)
+python partners_poster.py --category-id 1016 --dry-run
+
+# 키워드 검색으로 상품 고르기 (최대 10개, 기본은 랜덤 선택)
+python partners_poster.py --keyword "무선 청소기" --limit 5 --dry-run
+
+# 단일 상품 URL 로 딥링크 만들기 (상품 페이지에서 제목/이미지 조회 시도)
+python partners_poster.py --url "https://www.coupang.com/vp/products/123456789" --dry-run
+
+# 실제 발행 (본문 → 5초 대기 → 첫 댓글)
+python partners_poster.py --category-id 1016
+
+# 대기 없이 바로 첫 댓글 발행 / 추적 채널 ID 지정 / 특정 인덱스 선택
+python partners_poster.py --category-id 1016 --no-reply-wait --sub-id mychannel --pick-index 0
+```
+
+카테고리 ID 예: `1001` 여성패션, `1010` 뷰티, `1012` 식품, `1013` 주방용품,
+`1014` 생활용품, `1015` 홈인테리어, `1016` 가전디지털, `1017` 스포츠/레저, `1029` 반려동물용품.
+
+### 흐름
+
+1. 상품 선정: 카테고리 베스트 / 키워드 검색 / 단일 URL (`--category-id`, `--keyword`, `--url`)
+2. 제휴 딥링크 확보 (`/v1/deeplink` → `shortenUrl`, `subId` 포함)
+3. Gemini 로 본문 생성 (URL 제거, CTA·짧은 제휴 고지 붙임)
+4. 본문/첫 댓글 미리보기 (`--dry-run` 이면 여기서 종료)
+5. 본문 발행 → `COUPANG_PARTNERS_REPLY_DELAY_SEC`(기본 5초) 대기 → 첫 댓글 발행
+
+> ⚠️ 첫 댓글 발행이 실패하면 본문만 올라간 상태로 남습니다(오류 메시지에 `post_id` 표시).
+> 또 쿠팡 파트너스 API는 과다 호출 시 24시간 사용 정지될 수 있으니 하루 1~3회 이하로 운영하세요.
+> 첫 댓글의 고지 문구는 공정위 추천보증 고지이므로 지우거나 바꾸지 마세요.
 
 ## 쿠팡 상품 원클릭 등록 (product_uploader.py)
 
