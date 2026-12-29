@@ -1,6 +1,8 @@
 """
 Gemini API를 이용해 스레드 소개글을 자동 생성합니다.
 """
+import re
+
 import requests
 
 GENERATE_URL = (
@@ -42,7 +44,13 @@ def summarize_product(product: dict) -> dict:
         if "/" in image_url:
             image_url = "https://image10.coupangcdn.com/image/" + image_url.lstrip("/")
         else:
-            image_url = ""
+            # 타오바오 원본 파일명에서 알리바바 CDN 주소 복원
+            m = re.match(r"^(O1CN[0-9A-Za-z]+)_(?:%21%21|!!)(\d+)", image_url)
+            image_url = (
+                f"https://img.alicdn.com/imgextra/i4/{m.group(2)}/"
+                f"{m.group(1)}_!!{m.group(2)}.jpg"
+                if m else ""
+            )
 
     return {
         "name": name,
