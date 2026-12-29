@@ -60,7 +60,15 @@ def normalize_image_url(raw: str) -> str:
         return raw
     if "/" in raw:  # vendorPath 상대 경로
         return "https://image10.coupangcdn.com/image/" + raw.lstrip("/")
-    return ""  # 파일명만으로는 주소를 만들 수 없음
+    # 타오바오 원본 파일명 (O1CN..._!!판매자ID_translated.jpg)은
+    # 알리바바 이미지 CDN 주소로 복원할 수 있습니다.
+    m = re.match(r"^(O1CN[0-9A-Za-z]+)_(?:%21%21|!!)(\d+)", raw)
+    if m:
+        return (
+            f"https://img.alicdn.com/imgextra/i4/{m.group(2)}/"
+            f"{m.group(1)}_!!{m.group(2)}.jpg"
+        )
+    return ""  # 그 외 파일명만으로는 주소를 만들 수 없음
 
 
 def collect_image_urls(detail: dict, limit: int = 6) -> list:
@@ -132,11 +140,23 @@ def download_images(urls: list, work_dir: Path) -> list:
     paths = []
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     for i, url in enumerate(urls):
-        try:
-            resp = requests.get(url, headers=headers, timeout=30)
-            resp.raise_for_status()
-        except requests.RequestException as e:
-            print(f"[릴스] 이미지 다운로드 실패, 건너뜀: {url} ({e})")
+        # 알리바바 CDN은 i1~i4 중 하나에 있어 순서대로 시도
+        candidates = [url]
+        if "img.alicdn.com/imgextra/i" in url:
+            candidates = [
+                re.sub(r"imgextra/i\d/", f"imgextra/i{n}/", url)
+                for n in (4, 3, 2, 1)
+            ]
+        resp = None
+        for candidate in candidates:
+            try:
+                resp = requests.get(candidate, headers=headers, timeout=30)
+                resp.raise_for_status()
+                break
+            except requests.RequestException:
+                resp = None
+        if resp is None:
+            print(f"[릴스] 이미지 다운로드 실패, 건너뜀: {url}")
             continue
         if len(resp.content) < 5000:  # 깨진/빈 이미지 제외
             continue
