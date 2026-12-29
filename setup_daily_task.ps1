@@ -1,4 +1,4 @@
-# threads-coupang-poster 매일 자동 발행 작업 등록 (하루 2회: 오전 7시, 오후 7시)
+﻿# threads-coupang-poster 매일 자동 발행 작업 등록 (하루 2회: 오전 7시, 오후 7시)
 # 사용법: powershell -ExecutionPolicy Bypass -File setup_daily_task.ps1
 param(
     [string[]]$Times = @("07:00", "19:00")
