@@ -228,7 +228,13 @@ class TestThreadsClientReply(unittest.TestCase):
         self.addCleanup(self.post_patcher.stop)
         self.addCleanup(self.get_patcher.stop)
         self.addCleanup(self.sleep_patcher.stop)
-        self.mock_get.return_value = FakeResponse({"id": "1"})
+        # /me(토큰 검증)는 id, 컨테이너 상태 확인은 status=FINISHED 를 돌려준다
+        self.mock_get.side_effect = self._get_side_effect
+
+    def _get_side_effect(self, url, *args, **kwargs):
+        if str(url).endswith("/me"):
+            return FakeResponse({"id": "1"})
+        return FakeResponse({"status": "FINISHED"})
 
     def _publish_responses(self, post_id="POST1"):
         return [
@@ -252,7 +258,8 @@ class TestThreadsClientReply(unittest.TestCase):
         self.assertNotIn("reply_to_id", data)
         self.assertNotIn("image_url", data)
         self.assertEqual(data["access_token"], "token")
-        self.mock_sleep.assert_called_once_with(2)
+        # 컨테이너가 곧바로 FINISHED 이면 추가 대기 없이 발행한다
+        self.mock_sleep.assert_not_called()
 
     def test_publish_post_with_reply_to_id_includes_field(self):
         self.mock_post.side_effect = self._publish_responses("REPLY1")
@@ -278,21 +285,52 @@ class TestThreadsClientReply(unittest.TestCase):
         publish_data = self.mock_post.call_args_list[1][1]["data"]
         self.assertEqual(publish_data["creation_id"], "CREATION1")
 
-    def test_image_post_waits_30_seconds(self):
+    def test_image_post_polls_container_until_finished(self):
+        def get_status(url, *args, **kwargs):
+            if str(url).endswith("/me"):
+                return FakeResponse({"id": "1"})
+            if str(url).endswith("/CREATION1"):
+                # 첫 두 번은 처리 중, 세 번째에 완료
+                statuses = getattr(self, "_status_calls", 0) + 1
+                self._status_calls = statuses
+                if statuses < 3:
+                    return FakeResponse({"status": "IN_PROGRESS"})
+                return FakeResponse({"status": "FINISHED"})
+            return FakeResponse({})
+
+        self.mock_get.side_effect = get_status
         self.mock_post.side_effect = self._publish_responses()
         client = ThreadsClient("999", "token")
         client.publish_post("본문", image_url="https://img.example/1.jpg")
         data = self.mock_post.call_args_list[0][1]["data"]
         self.assertEqual(data["media_type"], "IMAGE")
         self.assertEqual(data["image_url"], "https://img.example/1.jpg")
-        self.mock_sleep.assert_called_once_with(30)
+        # IN_PROGRESS 였던 두 번만 5초씩 대기
+        self.assertEqual(self.mock_sleep.call_count, 2)
+        for c in self.mock_sleep.call_args_list:
+            self.assertEqual(c, mock.call(5))
+
+    def test_container_error_raises(self):
+        def get_status(url, *args, **kwargs):
+            if str(url).endswith("/me"):
+                return FakeResponse({"id": "1"})
+            return FakeResponse({"status": "ERROR", "error_message": "boom"})
+
+        self.mock_get.side_effect = get_status
+        self.mock_post.side_effect = self._publish_responses()
+        client = ThreadsClient("999", "token")
+        with self.assertRaises(threads_client.ThreadsApiError):
+            client.publish_post("본문")
 
     def test_token_validated_once_per_client(self):
         self.mock_post.side_effect = self._publish_responses() + self._publish_responses("R1")
         client = ThreadsClient("999", "token")
         client.publish_post("본문")
         client.publish_reply("POST1", "댓글")
-        self.assertEqual(self.mock_get.call_count, 1)
+        me_calls = [
+            c for c in self.mock_get.call_args_list if str(c[0][0]).endswith("/me")
+        ]
+        self.assertEqual(len(me_calls), 1)
 
 
 class TestAiWriterPartners(unittest.TestCase):

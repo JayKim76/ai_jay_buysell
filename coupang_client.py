@@ -118,6 +118,44 @@ class CoupangClient:
         body = self._get(f"{PRODUCTS_PATH}/{seller_product_id}")
         return body.get("data") or {}
 
+    def get_inventory(self, vendor_item_id: "int | str") -> dict:
+        """옵션(vendorItem) 재고 조회. amountInStock/onSale 등을 반환합니다."""
+        path = (
+            "/v2/providers/seller_api/apis/api/v1/marketplace"
+            f"/vendor-items/{vendor_item_id}/inventories"
+        )
+        body = self._get(path)
+        return body.get("data") or {}
+
+    def check_stock(self, detail: dict) -> "tuple[bool, str]":
+        """재고가 있는 옵션이 하나라도 있는지 확인합니다.
+
+        - 재고 0 또는 판매중지(onSale=False) 옵션만 있으면 (False, 사유)
+        - 재고 조회 자체가 실패하거나 필드가 없으면 판단 불가로 보고
+          (True, 경고 사유)를 반환합니다. 상품페이지 확인이 뒤에서 거릅니다.
+        """
+        items = detail.get("items") or []
+        vendor_item_ids = [it.get("vendorItemId") for it in items if it.get("vendorItemId")]
+        if not vendor_item_ids:
+            return True, "재고 확인 불가 (vendorItemId 없음 — 경고)"
+
+        checked = 0
+        for vid in vendor_item_ids:
+            try:
+                inv = self.get_inventory(vid)
+            except CoupangApiError:
+                continue
+            amount = inv.get("amountInStock")
+            on_sale = inv.get("onSale")
+            if amount is None and on_sale is None:
+                continue
+            checked += 1
+            if on_sale is not False and (amount is None or int(amount) > 0):
+                return True, f"재고 있음 (옵션 {vid}, 재고 {amount})"
+        if checked == 0:
+            return True, "재고 확인 불가 (재고 API 응답 없음 — 경고)"
+        return False, "품절 (모든 옵션 재고 0 또는 판매중지)"
+
     # ── 판매 상태 판별 ──────────────────────────────────
 
     @staticmethod

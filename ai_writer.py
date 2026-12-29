@@ -55,6 +55,19 @@ def summarize_product(product: dict) -> dict:
         image_url = (images[0] or {}).get("vendorPath") or ""
     if image_url.startswith("http://"):
         image_url = "https://" + image_url[len("http://"):]
+    elif image_url and not image_url.startswith("https://"):
+        # vendorPath가 상대 경로인 경우 쿠팡 이미지 CDN 주소로 완성합니다.
+        # 파일명만 있는 경우는 주소를 만들 수 없어 이미지 없이 게시합니다.
+        if "/" in image_url:
+            image_url = "https://image10.coupangcdn.com/image/" + image_url.lstrip("/")
+        else:
+            # 타오바오 원본 파일명에서 알리바바 CDN 주소 복원
+            m = re.match(r"^(O1CN[0-9A-Za-z]+)_(?:%21%21|!!)(\d+)", image_url)
+            image_url = (
+                f"https://img.alicdn.com/imgextra/i4/{m.group(2)}/"
+                f"{m.group(1)}_!!{m.group(2)}.jpg"
+                if m else ""
+            )
 
     return {
         "name": name,
@@ -138,8 +151,13 @@ def generate_post_text(
     model: str,
     style: str,
     max_chars: int = 480,
+    product_url: "str | None" = None,
 ) -> "tuple[str, str]":
-    """(소개글, 대표 이미지 URL)을 반환합니다. 소개글은 max_chars 이하로 자릅니다."""
+    """(소개글, 대표 이미지 URL)을 반환합니다.
+
+    product_url이 있으면 본문 뒤에 상품 링크를 붙이고, 전체가
+    max_chars(스레드 500자 제한 여유분)를 넘지 않게 본문을 자릅니다.
+    """
     info = summarize_product(product)
 
     price_line = ""
@@ -163,15 +181,21 @@ def generate_post_text(
 - 400자 이내, 짧은 문장 위주
 - 첫 문장은 스크롤을 멈추게 하는 후크로 시작
 - 상품의 핵심 장점을 2~3개 자연스럽게 녹이기 (없는 내용은 지어내지 말 것)
-- 마지막에 구매를 유도하는 한 줄 CTA
+- 마지막에 구매를 유도하는 한 줄 CTA (링크는 글 아래에 붙으니 '아래 링크'라고 표현, 프로필 링크라고 하지 말 것)
 - 해시태그는 2~3개만 마지막에
 - 이모지는 과하지 않게 2~4개
-- 소개글 본문만 출력 (제목, 설명 문구 없이)
+- 소개글 본문만 출력 (제목, 설명 문구, 링크 없이 — 링크는 따로 붙임)
 """
 
     text = _call_gemini(prompt, api_key, model)
 
-    if len(text) > max_chars:
+    if product_url:
+        suffix = f"\n\n{product_url}"
+        room = max_chars - len(suffix)
+        if len(text) > room:
+            text = text[: room - 1].rstrip() + "…"
+        text = text + suffix
+    elif len(text) > max_chars:
         text = text[:max_chars].rstrip() + "…"
     return text, info["image_url"]
 
