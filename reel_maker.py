@@ -90,6 +90,44 @@ def collect_image_urls(detail: dict, limit: int = 6) -> list:
     return urls[:limit]
 
 
+def fetch_page_images(product_url: str, limit: int = 6) -> list:
+    """API에 이미지 주소가 없을 때 상품페이지에서 대표 이미지를 가져옵니다."""
+    if not product_url:
+        return []
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "ko-KR,ko;q=0.9",
+    }
+    try:
+        resp = requests.get(product_url, headers=headers, timeout=30)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        print(f"[릴스] 상품페이지 조회 실패: {e}")
+        return []
+    html = (resp.text or "").replace("\\/", "/")
+    urls: list = []
+
+    def add(raw):
+        url = normalize_image_url((raw or "").replace("\\/", "/"))
+        if url and url not in urls:
+            urls.append(url)
+
+    for src in re.findall(
+        r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html
+    ):
+        add(src)
+    for src in re.findall(
+        r'https?://[^"\'\\ ]*coupangcdn\.com/[^"\'\\ ]+\.(?:jpg|jpeg|png|webp)',
+        html,
+    ):
+        # 썸네일 크기 표기를 큰 이미지로 교체
+        add(re.sub(r"/\d+x\d+ex/", "/1000x1000ex/", src))
+    return urls[:limit]
+
+
 def download_images(urls: list, work_dir: Path) -> list:
     paths = []
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -246,6 +284,7 @@ def main() -> None:
     parser.add_argument("--product-id", type=str, default=None)
     parser.add_argument("--no-ai", action="store_true")
     parser.add_argument("--max-scenes", type=int, default=4)
+    parser.add_argument("--debug", action="store_true", help="이미지 원본 값 출력")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -262,7 +301,16 @@ def main() -> None:
     info = summarize_product(detail)
     print(f"[릴스] 상품: {info['name']} (ID: {product_id})")
 
+    if args.debug:
+        for item in detail.get("items") or []:
+            for img in item.get("images") or []:
+                print(f"[디버그] imageType={img.get('imageType')} vendorPath={img.get('vendorPath')}")
+        print(f"[디버그] contents 개수: {len(detail.get('contents') or [])}")
     urls = collect_image_urls(detail)
+    if not urls:
+        page_url = CoupangClient.build_product_url(detail)
+        print(f"[릴스] API 이미지 없음, 상품페이지에서 조회: {page_url}")
+        urls = fetch_page_images(page_url or "")
     print(f"[릴스] 실제 상품 이미지 후보 {len(urls)}개")
     if not urls:
         raise SystemExit(
