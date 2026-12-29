@@ -124,3 +124,57 @@ def load_seller_profile() -> SellerProfile:
         outbound_shipping_place_code=os.environ["OUTBOUND_SHIPPING_PLACE_CODE"],
         vendor_user_id=os.environ["VENDOR_USER_ID"],
     )
+
+
+# ── 쿠팡 파트너스 OPEN API (partners_poster.py) ──────────────────
+# 기존 Wing 설정(load_settings)과 분리되어 있어 COUPANG_VENDOR_ID 등이 없어도
+# 동작합니다. Threads/Gemini 값은 기존 키를 그대로 재사용합니다.
+
+PARTNERS_REQUIRED_VARS = [
+    "COUPANG_PARTNERS_ACCESS_KEY",
+    "COUPANG_PARTNERS_SECRET_KEY",
+]
+
+
+@dataclass
+class PartnersSettings:
+    access_key: str
+    secret_key: str
+    sub_id: str = ""
+    category_id: str = ""
+    reply_delay_sec: float = 5.0
+    threads_user_id: str = ""
+    threads_access_token: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    post_style: str = "20대 여성, 친근하고 공감 가는 말투, 반말 위주, 짧고 임팩트 있게"
+
+
+def load_partners_settings() -> PartnersSettings:
+    """환경 변수에서 쿠팡 파트너스 설정 로드. 파트너스 키가 없으면 안내 후 종료."""
+    missing = [v for v in PARTNERS_REQUIRED_VARS if not os.getenv(v)]
+    if missing:
+        raise SystemExit(
+            "쿠팡 파트너스 API 환경 변수가 설정되지 않았습니다: " + ", ".join(missing)
+            + "\n.env 파일을 확인하세요. (.env.example 의 '쿠팡 파트너스 OPEN API' 참고)"
+        )
+    raw_delay = (os.getenv("COUPANG_PARTNERS_REPLY_DELAY_SEC") or "5").strip() or "5"
+    try:
+        reply_delay = max(0.0, float(raw_delay))
+    except ValueError:
+        reply_delay = 5.0
+    return PartnersSettings(
+        access_key=os.environ["COUPANG_PARTNERS_ACCESS_KEY"],
+        secret_key=os.environ["COUPANG_PARTNERS_SECRET_KEY"],
+        sub_id=(os.getenv("COUPANG_PARTNERS_SUB_ID") or "").strip(),
+        category_id=(os.getenv("COUPANG_PARTNERS_CATEGORY_ID") or "").strip(),
+        reply_delay_sec=reply_delay,
+        threads_user_id=(os.getenv("THREADS_USER_ID") or "").strip(),
+        threads_access_token=(os.getenv("THREADS_ACCESS_TOKEN") or "").strip(),
+        gemini_api_key=(os.getenv("GEMINI_API_KEY") or "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+        post_style=os.getenv(
+            "POST_STYLE",
+            "20대 여성, 친근하고 공감 가는 말투, 반말 위주, 짧고 임팩트 있게",
+        ),
+    )
