@@ -7,3 +7,4 @@ venv/
 .venv/
 posted_history.json
 logs/
+reels/
