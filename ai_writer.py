@@ -36,6 +36,13 @@ def summarize_product(product: dict) -> dict:
         image_url = (images[0] or {}).get("vendorPath") or ""
     if image_url.startswith("http://"):
         image_url = "https://" + image_url[len("http://"):]
+    elif image_url and not image_url.startswith("https://"):
+        # vendorPath가 상대 경로인 경우 쿠팡 이미지 CDN 주소로 완성합니다.
+        # 파일명만 있는 경우는 주소를 만들 수 없어 이미지 없이 게시합니다.
+        if "/" in image_url:
+            image_url = "https://image10.coupangcdn.com/image/" + image_url.lstrip("/")
+        else:
+            image_url = ""
 
     return {
         "name": name,
@@ -83,7 +90,7 @@ def generate_post_text(
 - 400자 이내, 짧은 문장 위주
 - 첫 문장은 스크롤을 멈추게 하는 후크로 시작
 - 상품의 핵심 장점을 2~3개 자연스럽게 녹이기 (없는 내용은 지어내지 말 것)
-- 마지막에 구매를 유도하는 한 줄 CTA
+- 마지막에 구매를 유도하는 한 줄 CTA (링크는 글 아래에 붙으니 '아래 링크'라고 표현, 프로필 링크라고 하지 말 것)
 - 해시태그는 2~3개만 마지막에
 - 이모지는 과하지 않게 2~4개
 - 소개글 본문만 출력 (제목, 설명 문구, 링크 없이 — 링크는 따로 붙임)

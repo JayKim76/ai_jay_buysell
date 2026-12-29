@@ -238,6 +238,8 @@ def main() -> None:
     print(f"[AI] 생성된 소개글 ({len(text)}자):\n{text}\n")
     if image_url:
         print(f"[AI] 대표 이미지: {image_url}")
+    else:
+        print("[경고] 대표 이미지 주소가 없어 글만 게시합니다.")
 
     if settings.dry_run:
         print("[DRY-RUN] 스레드 발행을 건너뜁니다.")
