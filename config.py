@@ -27,7 +27,7 @@ class Settings:
     threads_user_id: str
     threads_access_token: str
     gemini_api_key: str
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.6-flash"
     post_style: str = "20대 여성, 친근하고 공감 가는 말투, 반말 위주, 짧고 임팩트 있게"
     dry_run: bool = False
 
@@ -46,7 +46,7 @@ def load_settings() -> Settings:
         threads_user_id=os.environ["THREADS_USER_ID"],
         threads_access_token=os.environ["THREADS_ACCESS_TOKEN"],
         gemini_api_key=os.environ["GEMINI_API_KEY"],
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash"),
         post_style=os.getenv(
             "POST_STYLE",
             "20대 여성, 친근하고 공감 가는 말투, 반말 위주, 짧고 임팩트 있게",

@@ -53,8 +53,13 @@ def generate_post_text(
     model: str,
     style: str,
     max_chars: int = 480,
+    product_url: "str | None" = None,
 ) -> "tuple[str, str]":
-    """(소개글, 대표 이미지 URL)을 반환합니다. 소개글은 max_chars 이하로 자릅니다."""
+    """(소개글, 대표 이미지 URL)을 반환합니다.
+
+    product_url이 있으면 본문 뒤에 상품 링크를 붙이고, 전체가
+    max_chars(스레드 500자 제한 여유분)를 넘지 않게 본문을 자릅니다.
+    """
     info = summarize_product(product)
 
     price_line = ""
@@ -81,7 +86,7 @@ def generate_post_text(
 - 마지막에 구매를 유도하는 한 줄 CTA
 - 해시태그는 2~3개만 마지막에
 - 이모지는 과하지 않게 2~4개
-- 소개글 본문만 출력 (제목, 설명 문구 없이)
+- 소개글 본문만 출력 (제목, 설명 문구, 링크 없이 — 링크는 따로 붙임)
 """
 
     url = GENERATE_URL.format(model=model)
@@ -108,6 +113,12 @@ def generate_post_text(
     except (KeyError, IndexError, TypeError):
         raise AiWriterError(f"Gemini API 응답에서 텍스트를 찾지 못했습니다: {body}")
 
-    if len(text) > max_chars:
+    if product_url:
+        suffix = f"\n\n{product_url}"
+        room = max_chars - len(suffix)
+        if len(text) > room:
+            text = text[: room - 1].rstrip() + "…"
+        text = text + suffix
+    elif len(text) > max_chars:
         text = text[:max_chars].rstrip() + "…"
     return text, info["image_url"]
